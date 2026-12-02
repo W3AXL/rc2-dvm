@@ -363,7 +363,7 @@ namespace rc2_dvm
             }
             catch (System.DllNotFoundException)
             {
-                Log.Logger.Error("vocoder.dll/vocoder.so not found!");
+                Log.Logger.Error("libvocoder.dll/libvocoder.so not found!");
                 Environment.Exit((int)ERRNO.EBADCONFIG);
             }
             catch (Exception ex)
