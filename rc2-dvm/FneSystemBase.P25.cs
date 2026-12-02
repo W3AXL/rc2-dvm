@@ -478,17 +478,12 @@ namespace rc2_dvm
                     // Remove this from the active call list if present
                     if (IsTalkgroupActive(e.DstId))
                     {
-                        Log.Logger.Debug("({0:l}) P25 {1:l}, removing P25 TG {2} from list of active talkgroups", RC2DVM.fneSystem.SystemName, Enum.GetName(typeof(P25DUID), e.DUID), e.DstId);
                         RemoveActiveTalkgroup(e.DstId);
                     }
                 } else
                 {
-                    // Check if we need to add it to the list of active calls
-                    if (!IsTalkgroupActive(e.DstId))
-                    {
-                        Log.Logger.Debug("({0:l}) P25 {1:l}, adding P25 TG {2} to list of active talkgroups", RC2DVM.fneSystem.SystemName, Enum.GetName(typeof(P25DUID), e.DUID), e.DstId);
-                        AddActiveTalkgroup(e.DstId);
-                    }
+                    // Add the TG to our active list or update its timestamp
+                    AddOrUpdateActiveTalkgroup(e.DstId);
                 }
 
                 // Send this data to every virtual channel, the channel will handle it as appropriate for its state

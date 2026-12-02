@@ -124,13 +124,25 @@ namespace rc2_dvm
                     return;
                 }
 
+                // Track active TG/Slot
+                if (e.DataType == DMRDataType.TERMINATOR_WITH_LC)
+                {
+                    if (IsTalkgroupActive(e.DstId, e.Slot))
+                        RemoveActiveTalkgroup(e.DstId, e.Slot);
+                }
+                else
+                { 
+                    AddOrUpdateActiveTalkgroup(e.DstId, e.Slot);
+                }
+
                 // Find any virtual channels which have this talkgroup/timeslot selected or ATG
                 foreach (VirtualChannel channel in RC2DVM.VirtualChannels)
                 {
                     // Don't send to channels that are transmitting
-                    if (channel.IsTransmitting()) {
+                    if (channel.IsTransmitting())
+                    {
                         Log.Logger.Debug("({0:l}) Not sending data from DMR TG {1} to channel {2}, channel is currently transmitting", RC2DVM.fneSystem.SystemName, e.DstId, channel.Config.Name);
-                        continue; 
+                        continue;
                     }
                     // Send data to any channel on the TG or configured for the TG as its ATG
                     if (channel.IsTalkgroupSelected(VocoderMode.DMR, e.DstId, e.Slot) || (channel.Config.AnnouncementGroup == e.DstId))

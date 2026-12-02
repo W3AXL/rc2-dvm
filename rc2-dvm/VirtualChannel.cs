@@ -950,8 +950,8 @@ namespace rc2_dvm
                 Log.Logger.Debug("({0:l}) Cannot transmit on TG {1} ({2}), call in progress", Config.Name, txTalkgroup.Name, txTalkgroup.DestinationId);
                 return false;
             }
-            // "Grab" the talkgroup
-            if (RC2DVM.fneSystem.AddActiveTalkgroup(txTalkgroup.DestinationId, txTalkgroup.Timeslot))
+            // "Grab" the talkgroup, we only want to setup crypto if the call isn't already in our list so check if it gets added by checking true here
+            if (RC2DVM.fneSystem.AddOrUpdateActiveTalkgroup(txTalkgroup.DestinationId, txTalkgroup.Timeslot))
             {
                 // Setup Crypto
                 if (txTalkgroup.KeyId != 0 && (Secure || txTalkgroup.Strapped))
