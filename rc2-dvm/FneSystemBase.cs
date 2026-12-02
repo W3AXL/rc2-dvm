@@ -325,8 +325,8 @@ namespace rc2_dvm
                 // If the last heard time is greater than our timestamp, remove the entry
                 if (nowMs - activeTalkgroups[i].lastHeardMs > TALKGROUP_TIMEOUT_MS)
                 {
+                    Log.Logger.Warning("TGID {tg} slot {slot}: timing out active talkgroup, no data received", activeTalkgroups[i].tgid, activeTalkgroups[i].slot);
                     activeTalkgroups.RemoveAt(i);
-                    Log.Logger.Warning("TGID {tg} slot {slot}: timing out active talkgroup, no data received");
                 }
             }
         }
