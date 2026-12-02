@@ -118,6 +118,9 @@ namespace rc2_dvm
         // List of active calls in the format (tgid, slot, lastReceivedTimestamp)
         private List<ActiveTalkgroup> activeTalkgroups = new List<ActiveTalkgroup>();
 
+        // Lock for the active talkgroups list
+        private readonly object activeTalkgroupsLock = new object();
+
         // Time after which no data is received that an active talkgroup in the list will be cleared
         private const int TALKGROUP_TIMEOUT_MS = 500;
 
@@ -149,20 +152,20 @@ namespace rc2_dvm
                 switch (level)
                 {
                     case LogLevel.WARNING:
-                        Log.Logger.Warning(message);
+                        Log.Logger.Warning("{FneMessage:l}", message);
                         break;
                     case LogLevel.ERROR:
-                        Log.Logger.Error(message);
+                        Log.Logger.Error("{FneMessage:l}", message);
                         break;
                     case LogLevel.DEBUG:
-                        Log.Logger.Debug(message);
+                        Log.Logger.Debug("{FneMessage:l}", message);
                         break;
                     case LogLevel.FATAL:
-                        Log.Logger.Fatal(message);
+                        Log.Logger.Fatal("{FneMessage:l}", message);
                         break;
                     case LogLevel.INFO:
                     default:
-                        Log.Logger.Information(message);
+                        Log.Logger.Information("{FneMessage:l}", message);
                         break;
                 }
             };
@@ -221,6 +224,7 @@ namespace rc2_dvm
         /// <exception cref="NotImplementedException"></exception>
         protected override void KeyResponse(object sender, KeyResponseEvent e)
         {
+            Log.Logger.Information("FNE key response received (message ID 0x{id:X2}, {count} key(s))", e.MessageId, e.KmmKey?.KeysetItem?.Keys?.Count ?? 0);
             byte[] payload = e.Data.Skip(11).ToArray();
             if (e.MessageId == (byte)KmmMessageType.MODIFY_KEY_CMD)
                 foreach (VirtualChannel channel in RC2DVM.VirtualChannels)
@@ -246,8 +250,11 @@ namespace rc2_dvm
         /// <returns></returns>
         public bool IsTalkgroupActive(uint tgid, byte slot = 1)
         {
-            int index = activeTalkgroups.FindIndex(tg => tg.tgid == tgid && tg.slot == slot);
-            return index != -1;
+            lock(activeTalkgroupsLock)
+            {
+                int index = activeTalkgroups.FindIndex(tg => tg.tgid == tgid && tg.slot == slot);
+                return index != -1;
+            }
         }
 
         /// <summary>
@@ -258,22 +265,25 @@ namespace rc2_dvm
         /// <returns>True if a new talkgroup entry was added, false if it already exists</returns>
         public bool AddOrUpdateActiveTalkgroup(uint tgid, byte slot = 1)
         {
-            // Get current time
-            long nowMs = DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond;
-            // Check if the entry is already in the list
-            int idx = activeTalkgroups.FindIndex(t => t.tgid == tgid && t.slot == slot);
-            if (idx != -1)
+            lock (activeTalkgroupsLock)
             {
-                activeTalkgroups[idx] = new() { tgid = tgid, slot = slot, lastHeardMs = nowMs };
-                Log.Logger.Verbose("Updated timestamp for TGID {tg} slot {slot}", tgid, slot);
-                return false;
-            }
-            else
-            {
-                // Add to the list
-                Log.Logger.Debug("Added TGID {tg} slot {slot} to active talkgroup list", tgid, slot);
-                activeTalkgroups.Add(new() { tgid = tgid, slot = slot, lastHeardMs = nowMs });
-                return true;
+                // Get current time
+                long nowMs = DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond;
+                // Check if the entry is already in the list
+                int idx = activeTalkgroups.FindIndex(t => t.tgid == tgid && t.slot == slot);
+                if (idx != -1)
+                {
+                    activeTalkgroups[idx] = new() { tgid = tgid, slot = slot, lastHeardMs = nowMs };
+                    Log.Logger.Verbose("Updated timestamp for TGID {tg} slot {slot}", tgid, slot);
+                    return false;
+                }
+                else
+                {
+                    // Add to the list
+                    Log.Logger.Debug("Added TGID {tg} slot {slot} to active talkgroup list", tgid, slot);
+                    activeTalkgroups.Add(new() { tgid = tgid, slot = slot, lastHeardMs = nowMs });
+                    return true;
+                }
             }
         }
 
@@ -285,17 +295,20 @@ namespace rc2_dvm
         /// <returns></returns>
         public bool RemoveActiveTalkgroup(uint tgid, byte slot = 1)
         {
-            int idx = activeTalkgroups.FindIndex(e => e.tgid == tgid && e.slot == slot);
-            if (idx != -1)
+            lock(activeTalkgroupsLock)
             {
-                activeTalkgroups.RemoveAt(idx);
-                Log.Logger.Debug("Removed TGID {tg} slot {slot} from active talkgroup list", tgid, slot);
-                return true;
-            }
-            else
-            {
-                Log.Logger.Error("Tried to remove TG/Slot not present in active talkgroup list!");
-                return false;
+                int idx = activeTalkgroups.FindIndex(e => e.tgid == tgid && e.slot == slot);
+                if (idx != -1)
+                {
+                    activeTalkgroups.RemoveAt(idx);
+                    Log.Logger.Debug("Removed TGID {tg} slot {slot} from active talkgroup list", tgid, slot);
+                    return true;
+                }
+                else
+                {
+                    Log.Logger.Error("Tried to remove TGID {tg} slot {slot} not present in active talkgroup list!", tgid, slot);
+                    return false;
+                }
             }
         }
 
@@ -310,7 +323,7 @@ namespace rc2_dvm
             for (int i = activeTalkgroups.Count - 1; i >= 0; i--)
             {
                 // If the last heard time is greater than our timestamp, remove the entry
-                if (activeTalkgroups[i].lastHeardMs > nowMs)
+                if (nowMs - activeTalkgroups[i].lastHeardMs > TALKGROUP_TIMEOUT_MS)
                 {
                     activeTalkgroups.RemoveAt(i);
                     Log.Logger.Warning("TGID {tg} slot {slot}: timing out active talkgroup, no data received");

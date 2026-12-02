@@ -211,13 +211,13 @@ namespace rc2_dvm
                     FneUtils.Memset(netLDU2, 0, 9 * 25);
 
                 // Encrypt call if encryption selected or strapped
-                if (CurrentTalkgroup.Strapped || Secure)
+                if (TxTalkgroup.Strapped || Secure)
                 {
 
                     // KEYFAIL if keys aren't loaded
-                    if (!loadedKeys.ContainsKey(CurrentTalkgroup.KeyId))
+                    if (!loadedKeys.ContainsKey(TxTalkgroup.KeyId))
                     {
-                        Log.Logger.Error("({0:l}) KEYFAIL: {TG} ({TGID}) configured for missing Key ID {id}", Config.Name, CurrentTalkgroup.Name, CurrentTalkgroup.DestinationId, CurrentTalkgroup.KeyId);
+                        Log.Logger.Error("({0:l}) KEYFAIL: {TG} ({TGID}) configured for missing Key ID {id}", Config.Name, TxTalkgroup.Name, TxTalkgroup.DestinationId, TxTalkgroup.KeyId);
                         return false;
                     }
 
@@ -233,9 +233,9 @@ namespace rc2_dvm
                                 callMi[i] = (byte)random.Next(0x00, 0x100);
                             }
                         }
-                        if (!crypto.Prepare(CurrentTalkgroup.AlgId, CurrentTalkgroup.KeyId, callMi))
+                        if (!crypto.Prepare(TxTalkgroup.AlgId, TxTalkgroup.KeyId, callMi))
                         {
-                            Log.Logger.Error("({0:l}) Failed to prepare crypto params for Key {keyId}", Config.Name, CurrentTalkgroup.KeyId);
+                            Log.Logger.Error("({0:l}) Failed to prepare crypto params for Key {keyId}", Config.Name, TxTalkgroup.KeyId);
                             return false;
                         }
                         //Log.Logger.Debug("({0:l}) Prepared initial crypto params for TX", Config.Name);
@@ -252,14 +252,14 @@ namespace rc2_dvm
                     if (p25N == 17U)
                     {
                         P25Crypto.CycleP25Lfsr(callMi);
-                        if (!crypto.Prepare(CurrentTalkgroup.AlgId, CurrentTalkgroup.KeyId, callMi))
+                        if (!crypto.Prepare(TxTalkgroup.AlgId, TxTalkgroup.KeyId, callMi))
                         {
-                            Log.Logger.Error("({0:l}) Failed to prepare crypto params for Key {keyId}", Config.Name, CurrentTalkgroup.KeyId);
+                            Log.Logger.Error("({0:l}) Failed to prepare crypto params for Key {keyId}", Config.Name, TxTalkgroup.KeyId);
                             return false;
                         }
                     }
 
-                    //Log.Logger.Debug("({0:l}) TG {tg} ({TGID}) is strapped or switched secure", Config.Name, CurrentTalkgroup.Name, CurrentTalkgroup.DestinationId);
+                    //Log.Logger.Debug("({0:l}) TG {tg} ({TGID}) is strapped or switched secure", Config.Name, TxTalkgroup.Name, TxTalkgroup.DestinationId);
                 }
 
                 // fill the LDU buffers appropriately
@@ -334,16 +334,19 @@ namespace rc2_dvm
 
                 // Setup crypto params
                 CryptoParams cryptoParams = new CryptoParams();
-                if (CurrentTalkgroup.AlgId != P25Defines.P25_ALGO_UNENCRYPT && CurrentTalkgroup.KeyId > 0 && (CurrentTalkgroup.Strapped || Secure))
+                if (TxTalkgroup.AlgId != P25Defines.P25_ALGO_UNENCRYPT && TxTalkgroup.KeyId > 0 && (TxTalkgroup.Strapped || Secure))
                 {
-                    cryptoParams.AlgoId = CurrentTalkgroup.AlgId;
-                    cryptoParams.KeyId = CurrentTalkgroup.KeyId;
+                    cryptoParams.AlgoId = TxTalkgroup.AlgId;
+                    cryptoParams.KeyId = TxTalkgroup.KeyId;
                     Array.Copy(callMi, cryptoParams.MI, P25Defines.P25_MI_LENGTH);
                 }
 
                 // send P25 LDU1
                 if (p25N == 8U)
                 {
+                    // Update active TG
+                    RC2DVM.fneSystem.AddOrUpdateActiveTalkgroup(dstId);
+
                     ushort pktSeq = 0;
                     if (p25SeqNo == 0U)
                         pktSeq = peer.pktSeq(true);
@@ -362,6 +365,9 @@ namespace rc2_dvm
                 // send P25 LDU2
                 if (p25N == 17U)
                 {
+                    // Update active TG
+                    RC2DVM.fneSystem.AddOrUpdateActiveTalkgroup(dstId);
+
                     ushort pktSeq = 0;
                     if (p25SeqNo == 0U)
                         pktSeq = peer.pktSeq(true);
@@ -667,7 +673,7 @@ namespace rc2_dvm
                             } 
                         }
                         // Ignore the call if we don't have the key loaded
-                        else if (!loadedKeys.ContainsKey(callKeyId))
+                        if (!ignoringStream(e.StreamId) && !EnsureKeyLoaded(callKeyId, callAlgoId))
                         {
                             Log.Logger.Warning("({0:l}) P25D: Ignoring traffic for missing key ID 0x{keyID:X4} (AlgId 0x{algid:X2})", Config.Name, callKeyId, callAlgoId);
                             ignoreStream(e.StreamId);

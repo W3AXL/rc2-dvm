@@ -254,6 +254,14 @@ namespace rc2_dvm
         /// </summary>
         public string PresharedKey;
         /// <summary>
+        /// Preshared key for KMF data exchanges
+        /// </summary>
+        public string KmfPresharedKey;
+        /// <summary>
+        /// Source ID to use for KMF key requests, defaults to the channel requesting the key otherwise
+        /// </summary>
+        public uint? KeyRequestSrcId;
+        /// <summary>
         /// Time between FNE pings
         /// </summary>
         public int PingTime = 5;
@@ -285,6 +293,18 @@ namespace rc2_dvm
         /// Full path to the plaintext encryption file
         /// </summary>
         public string KeyFile = "";
+        /// <summary>
+        /// Path to a file containing the EKC container password (first source tried). Keep it readable only by the account running rc2-dvm
+        /// </summary>
+        public string KeyFilePasswordFile = "";
+        /// <summary>
+        /// Name of an environment variable holding the EKC container password (set it empty to disable this source)
+        /// </summary>
+        public string KeyFilePasswordEnv = "RC2DVM_EKC_PASSWORD";
+        /// <summary>
+        /// Whether to prompt for the EKC container password on the terminal when no other source provides it and a terminal is attached
+        /// </summary>
+        public bool KeyFilePrompt = true;
     }
 
     public class ScanConfigObject

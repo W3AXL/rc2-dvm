@@ -90,8 +90,15 @@ namespace rc2_dvm
             {
                 Identity = RC2DVM.Configuration.Network.Identity,
                 Software = RC2DVM.SWVersionShort,
-                ConventionalPeer = !RC2DVM.Configuration.Network.SendChannelAffiliations,   // If we're not set up to send affiliations, we identify as a conventional peer
+                // Identify as a console peer so the FNE skips affiliation checks for us (including parrot playback, which
+                // doesn't honor the conventional-peer override that normal call routing does)
+                PeerClass = PeerConnectionClass.PEER_CONN_CLASS_CONSOLE,
+                ConventionalPeer = !RC2DVM.Configuration.Network.SendChannelAffiliations,
             };
+
+            // Configure KMF preshared key
+            if (!string.IsNullOrEmpty(RC2DVM.Configuration.Network.KmfPresharedKey))
+                peer.SetKMFPresharedKey(RC2DVM.Configuration.Network.KmfPresharedKey);
 
             peer.PeerConnected += Peer_PeerConnected;
 

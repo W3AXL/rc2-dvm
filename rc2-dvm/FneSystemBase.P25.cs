@@ -459,38 +459,82 @@ namespace rc2_dvm
         {
             DateTime pktTime = DateTime.Now;
 
+            // Drop any non-call data frames
             if (e.DUID == P25DUID.HDU || e.DUID == P25DUID.TSDU || e.DUID == P25DUID.PDU)
+            {
+                Log.Logger.Debug(
+                    "P25D: dropping {0:l} (not handled) SRC_ID {1} TGID {2} [STREAM ID {3}]",
+                    Enum.GetName(typeof(P25DUID), e.DUID), e.SrcId, e.DstId, e.StreamId
+                );
                 return;
+            }
 
+            // Get the control byte
             byte control = e.Data[14U];
+
+            // Drop non group calls
+            if (e.CallType != CallType.GROUP)
+            {
+                Log.Logger.Debug(
+                    "P25D: dropping non-group {0:l} call SRC_ID {1} DST_ID {2} [STREAM ID {3}]",
+                    Enum.GetName(typeof(CallType), e.CallType), e.SrcId, e.DstId, e.StreamId
+                );
+                return;
+            }
 
             if (e.CallType == CallType.GROUP)
             {
+                // Drop SRC_ID = 0
                 if (e.SrcId == 0)
+                {
+                    Log.Logger.Debug(
+                        "P25D: dropping {0:l} with SRC_ID 0 TGID {1} [STREAM ID {2}]",
+                        Enum.GetName(typeof(P25DUID), e.DUID), e.DstId, e.StreamId
+                    );
                     return;
+                }
 
                 // Terminators
                 if ((e.DUID == P25DUID.TDU) || (e.DUID == P25DUID.TDULC))
                 {
                     // ignore TDU's that are grant demands
                     if ((control & 0x80U) == 0x80U)
+                    {
+                        Log.Logger.Debug(
+                            "P25D: dropping grant demand TDU SRC_ID {0} TGID {1} [STREAM ID {2}]",
+                            e.SrcId, e.DstId, e.StreamId
+                        );
                         return;
+                    }
+
                     // Remove this from the active call list if present
                     if (IsTalkgroupActive(e.DstId))
                     {
                         RemoveActiveTalkgroup(e.DstId);
                     }
-                } else
+                } 
+                else
                 {
                     // Add the TG to our active list or update its timestamp
                     AddOrUpdateActiveTalkgroup(e.DstId);
                 }
 
                 // Send this data to every virtual channel, the channel will handle it as appropriate for its state
-                foreach (VirtualChannel channel in RC2DVM.VirtualChannels)
+                try
                 {
-                    channel.P25DataReceived(e, pktTime);
+                    foreach (VirtualChannel channel in RC2DVM.VirtualChannels)
+                    {
+                        try { channel.P25DataReceived(e, pktTime); }
+                        catch (Exception ex)
+                        {
+                            Log.Logger.Error(ex, "({0:l}) Exception handling P25 data for TGID {1} [STREAM ID {2}]", channel.Config.Name, e.DstId, e.StreamId);
+                        }
+                    }
                 }
+                catch (Exception ex)
+                {
+                    Log.Logger.Error(ex, "Exception sending P25 data to virtual channel for TGID {0} [STREAM ID {1}]", e.DstId, e.StreamId);
+                }  
 
                 return;
             }

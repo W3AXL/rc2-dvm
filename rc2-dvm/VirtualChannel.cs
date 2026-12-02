@@ -138,6 +138,10 @@ namespace rc2_dvm
         /// The talkgroup currently being transmitted on
         /// </summary>
         private TalkgroupConfigObject? txTalkgroup = null;
+        /// <summary>
+        /// Returns the currently transmitting talkgroup or the currently selected talkgroup otherwise
+        /// </summary>
+        private TalkgroupConfigObject TxTalkgroup => txTalkgroup ?? CurrentTalkgroup;
 
         /// <summary>
         /// The index of the home talkgroup in the talkgroup list
@@ -193,14 +197,17 @@ namespace rc2_dvm
             }
 
             // Load home talkgroup
-            homeTalkgroupIndex = Config.Talkgroups.FindIndex(tg => tg.Name == Config.HomeTalkgroup);
-            if (homeTalkgroupIndex < 0)
-                Log.Logger.Warning("Could not find home talkgroup matching '{0}'", Config.HomeTalkgroup);
-            else
-                currentTgIdx = homeTalkgroupIndex;
-
-                // Load sounds
-                LoadSounds();
+            if (Config.HomeTalkgroup != null)
+            {
+                homeTalkgroupIndex = Config.Talkgroups.FindIndex(tg => tg.Name == Config.HomeTalkgroup);
+                if (homeTalkgroupIndex >= 0)
+                    currentTgIdx = homeTalkgroupIndex;
+                else
+                    Log.Logger.Warning("Could not find home talkgroup matching '{0}'", Config.HomeTalkgroup);
+            }
+            
+            // Load sounds
+            LoadSounds();
 
 #if WIN32
             // Try to find external AMBE.DLL interop library
@@ -454,15 +461,17 @@ namespace rc2_dvm
             // Start FNE link timer
             fneLinkTimer.Start();
 
-            // Load encryption key for home channel if needed
-            if (CurrentTalkgroup.KeyId != 0 && !loadedKeys.ContainsKey(CurrentTalkgroup.KeyId))
+            // Preload every key the local container has for this channel's talkgroups, so encrypted calls on any of them (including
+            // scanned ones) can be decrypted without having to be selected first
+            foreach (TalkgroupConfigObject tg in Config.Talkgroups)
             {
-                KeyItem key = keyContainer.GetKeyById(CurrentTalkgroup.KeyId);
-                if (key != null)
-                    loadedKeys[key.KeyId] = key;
-                else
-                    RC2DVM.fneSystem.peer.SendMasterKeyRequest(CurrentTalkgroup.AlgId, CurrentTalkgroup.KeyId);
+                if (tg.KeyId != 0)
+                    EnsureKeyLoaded(tg.KeyId, tg.AlgId);
             }
+
+            // Anything the home channel still needs has to come from the FNE
+            if (CurrentTalkgroup.KeyId != 0 && !loadedKeys.ContainsKey(CurrentTalkgroup.KeyId))
+                RequestKey(CurrentTalkgroup.AlgId, CurrentTalkgroup.KeyId);
         }
 
         /// <summary>
@@ -470,6 +479,8 @@ namespace rc2_dvm
         /// </summary>
         public void Stop()
         {
+            // Stop transmitting if we are
+            if (IsTransmitting()) StopTransmit();
             // Stop FNE link timer
             fneLinkTimer.Stop();
             // Stop RX audio pacer
@@ -586,12 +597,6 @@ namespace rc2_dvm
         /// </summary>
         public bool SetupChannelCrypto()
         {
-            // Return true if we already did it
-            if (cryptoConfigured == true)
-            {
-                return true;
-            }
-
             // By default, our channel state will be unencrypted until we properly configure everything
             dvmRadio.Status.Secure = false;
             // Update softkey
@@ -609,35 +614,46 @@ namespace rc2_dvm
                 Log.Logger.Debug("({0:l}) configuring crypto for selected TG {TG:l} ({tgid})", Config.Name, tg.Name, tg.DestinationId);
             }
 
-            // Setup crypto if required
-            if (tg.AlgId != P25Defines.P25_ALGO_UNENCRYPT)
+            // If we haven't configured crypto, do it now
+            if (!cryptoConfigured)
             {
-                // Check for proper config
-                if (tg.KeyId == 0)
+                // Setup crypto if required
+                if (tg.AlgId != P25Defines.P25_ALGO_UNENCRYPT)
                 {
-                    Log.Logger.Error("({0:l}) KEYFAIL: TG {TG:l} ({TGID}) is configured for encryption but has Key ID 0", Config.Name, tg.Name, tg.DestinationId);
-                    return false;
-                }
-                // Log Print
-                Log.Logger.Debug("({0:l}) Loading key for TG {tg:l} ({tgid}): {alg:l} KID 0x{kid:X4}", Config.Name, tg.Name, tg.DestinationId, Enum.GetName((Algorithm)tg.AlgId), tg.KeyId);
-                // Load key if not already loaded
-                if (!loadedKeys.ContainsKey(tg.KeyId))
-                {
-                    KeyItem key = keyContainer.GetKeyById(tg.KeyId);
-                    if (key != null)
+                    // Check for proper config
+                    if (tg.KeyId == 0)
                     {
-                        loadedKeys[key.KeyId] = key;
-                        Log.Logger.Information("({0:l}) Loaded KID 0x{KeyId:X4} ({Algo:l}) from keyfile into local keystore", Config.Name, key.KeyId, Enum.GetName(typeof(Algorithm), key.KeyFormat));
-                    }
-                    // If we couldn't find it locally, request it from the master and return false (will ignore this call)
-                    else
-                    {
-                        Log.Logger.Warning("({0:l}) KID 0x{keyId:X4} not found in local keyfile, requesting from FNE", Config.Name, tg.KeyId);
-                        RC2DVM.fneSystem.peer.SendMasterKeyRequest(tg.AlgId, tg.KeyId);
+                        Log.Logger.Error("({0:l}) KEYFAIL: TG {TG:l} ({TGID}) is configured for encryption but has Key ID 0", Config.Name, tg.Name, tg.DestinationId);
                         return false;
                     }
+                    // Log Print
+                    Log.Logger.Debug("({0:l}) Loading key for TG {tg:l} ({tgid}): {alg:l} KID 0x{kid:X4}", Config.Name, tg.Name, tg.DestinationId, Enum.GetName((Algorithm)tg.AlgId), tg.KeyId);
+                    // Load key if not already loaded
+                    if (!loadedKeys.ContainsKey(tg.KeyId))
+                    {
+                        if (EnsureKeyLoaded(tg.KeyId, tg.AlgId))
+                        {
+                            Log.Logger.Debug("({0:l}) KID 0x{KeyId:X4} available from local key container", Config.Name, tg.KeyId);
+                        }
+                        // If we couldn't find it locally, request it from the master and return false (will ignore this call)
+                        else
+                        {
+                            Log.Logger.Warning("({0:l}) KID 0x{keyId:X4} not found in local keyfile, requesting from FNE", Config.Name, tg.KeyId);
+                            RequestKey(tg.AlgId, tg.KeyId);
+                            return false;
+                        }
+                    }
                 }
-            }            
+                else
+                {
+                    Log.Logger.Debug("({0:l}) clear channel, crypto configuration skipped", Config.Name);
+                }
+            }
+            else
+            {
+                Log.Logger.Debug("({0:l}) Crypto already configured for TG {1:l} KID {2}", Config.Name, tg.Name, tg.KeyId);
+            }
+            
 
             // If everything above succeeded and we're strapped or selected secure, update the softkey & state
             if (tg.Strapped || Secure)
@@ -657,11 +673,64 @@ namespace rc2_dvm
         }
 
         /// <summary>
+        /// Request an encryption key from the FNE, and verify a response is received and a key is properly loaded
+        /// </summary>
+        /// <param name="algId"></param>
+        /// <param name="keyId"></param>
+        private void RequestKey(byte algId, ushort keyId)
+        {
+            // Get the RID to use
+            uint rid = RC2DVM.Configuration.Network.KeyRequestSrcId ?? Config.SourceId;
+            // Log
+            Log.Logger.Information("({0:l}) Requesting KID 0x{keyId:X4} (AlgId 0x{algId:X2}) from FNE as RID {rid}", Config.Name, keyId, algId, rid);
+            // Send the request
+            RC2DVM.fneSystem.peer.SendMasterKeyRequest(algId, keyId, rid);
+
+            // Start a task that verifies the key was loaded
+            System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ =>
+            {
+                try
+                {
+                    if (!loadedKeys.ContainsKey(keyId))
+                        Log.Logger.Warning("({0:l}) No key response from FNE for KID 0x{keyId:X4} after 5000ms", Config.Name, keyId);
+                }
+                catch (Exception ex)
+                {
+                    Log.Logger.Error(ex, "({0:l}) Key request watchdog failed", Config.Name);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Make sure a key is in the local keystore, loading it from the local key container (EKC or YAML) if needed
+        /// </summary>
+        /// <param name="algId">algorithm ID the key should have, 0 to match on key ID alone</param>
+        /// <returns>true if the key is loaded</returns>
+        private bool EnsureKeyLoaded(ushort keyId, byte algId = 0)
+        {
+            if (loadedKeys.ContainsKey(keyId))
+                return true;
+
+            KeyItem? key = keyContainer.GetKeyById(keyId, algId);
+            if (key == null)
+                return false;
+
+            loadedKeys[key.KeyId] = key;
+            Log.Logger.Information("({0:l}) Loaded KID 0x{KeyId:X4} (AlgId 0x{Algo:X2}) from local key container", Config.Name, key.KeyId, key.KeyFormat);
+            return true;
+        }
+
+        /// <summary>
         /// Handler for FNE key response
         /// </summary>
         /// <param name="e"></param>
         public void KeyResponseReceived(KeyResponseEvent e)
         {
+            // Ensure we got keys
+            if (e.KmmKey?.KeysetItem?.Keys == null)
+            {
+                Log.Logger.Warning("({0:l}) Empty key response received from FNE KMM", Config.Name);
+            }
             // Add any received keys to the local keystore, unless they already exist
             foreach(KeyItem key in e.KmmKey.KeysetItem.Keys)
             {
@@ -671,6 +740,10 @@ namespace rc2_dvm
                     Log.Logger.Information("({0:l}) Loaded Key ID 0x{KeyID:X4} ({Algo}) from FNE KMM into local keystore", Config.Name, key.KeyId, Enum.GetName(typeof(Algorithm), key.KeyFormat));
                 }
             }
+            // Check if we need to configure crypto for this key
+            TalkgroupConfigObject tg = scanLandedTg ?? CurrentTalkgroup;
+            if (tg?.KeyId != 0 && loadedKeys.ContainsKey(tg.KeyId) && !cryptoConfigured)
+                SetupChannelCrypto();
         }
 
         /// <summary>
@@ -762,6 +835,13 @@ namespace rc2_dvm
                 {
                     dvmRadio.Status.State = RadioState.Idle;
                     dvmRadio.RadioStatusCallback();
+                }
+                // Check if we need to request keys
+                TalkgroupConfigObject? tg = CurrentTalkgroup;
+                if (tg != null && tg.KeyId != 0 && !loadedKeys.ContainsKey(tg.KeyId))
+                {
+                    Log.Logger.Debug("({0:l}) FNE link up, requesting missing KID 0x{keyId:X4}", Config.Name, tg.KeyId);
+                    RequestKey(tg.AlgId, tg.KeyId);
                 }
             }
             else
@@ -920,6 +1000,13 @@ namespace rc2_dvm
         /// <returns>True if granted, false if not</returns>
         public bool StartTransmit()
         {
+            // Ensure the FNE is up
+            if (!FneLinkUp)
+            {
+                Log.Logger.Warning("({0:l}) Cannot transmit, FNE link is down", Config.Name);
+                return false;
+            }
+
             // By default, the talkgroup we're going to transmit on is the currently selected talkgroup
             txTalkgroup = CurrentTalkgroup;
 
@@ -1068,7 +1155,7 @@ namespace rc2_dvm
             {
                 return;
             }
-            else
+            else try
             {
                 // Debug: play samples
                 //byte[] pcm = new byte[pcm16Samples.Length * 2];
@@ -1078,8 +1165,8 @@ namespace rc2_dvm
                 // Send to the appropriate encoder
                 if (Config.Mode == VocoderMode.P25)
                 {
-                    // Split up into 
-                    P25EncodeAudioFrame(pcm16Samples, Config.SourceId, CurrentTalkgroup.DestinationId);
+                    // Send to the current TX talkgroup
+                    P25EncodeAudioFrame(pcm16Samples, Config.SourceId, TxTalkgroup.DestinationId);
                 }
                 else if (Config.Mode == VocoderMode.DMR)
                 {
@@ -1087,6 +1174,7 @@ namespace rc2_dvm
                     //DMREncodeAudioFrame(Config.SourceId, CurrentTalkgroup.DestinationId, (byte)CurrentTalkgroup.Timeslot, pcm16Samples);
                 }
             }
+            catch (Exception ex) { Log.Logger.Error(ex, "({0:l}) Failed to encode TX audio", Config.Name); }
         }
 
         private void LoadSounds()
@@ -1255,6 +1343,10 @@ namespace rc2_dvm
         {
             if (!ignoringStream(streamId))
             {
+                // If we hit our max number of ignored streams, remove the first one
+                if (ignoredStreams.Count >= 32)
+                    ignoredStreams.RemoveAt(0);
+                // Add the new stream ID to the list
                 ignoredStreams.Add(streamId);
             }
         }
