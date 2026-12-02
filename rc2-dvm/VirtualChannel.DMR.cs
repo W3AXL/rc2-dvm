@@ -119,7 +119,7 @@ namespace rc2_dvm
                     CreateDMRMessage(ref dmrpkt, srcId, dstId, slot, FrameType.VOICE_SYNC, (byte)dmrSeqNo, 0);
                     Buffer.BlockCopy(data, 0, dmrpkt, 20, FneSystemBase.DMR_FRAME_LENGTH_BYTES);
 
-                    peer.SendMaster(new Tuple<byte, byte>(fnecore.Constants.NET_FUNC_PROTOCOL, fnecore.Constants.NET_PROTOCOL_SUBFUNC_DMR), dmrpkt, pktSeq, txStreamId);
+                    peer.SendMasterTraffic(new Tuple<byte, byte>(fnecore.Constants.NET_FUNC_PROTOCOL, fnecore.Constants.NET_PROTOCOL_SUBFUNC_DMR), dmrpkt, pktSeq, txStreamId);
 
                     dmrSeqNo++;
                 }
@@ -157,7 +157,7 @@ namespace rc2_dvm
                 CreateDMRMessage(ref dmrpkt, srcId, dstId, slot, frameType, (byte)dmrSeqNo, dmrN);
                 Buffer.BlockCopy(data, 0, dmrpkt, 20, FneSystemBase.DMR_FRAME_LENGTH_BYTES);
 
-                peer.SendMaster(new Tuple<byte, byte>(fnecore.Constants.NET_FUNC_PROTOCOL, fnecore.Constants.NET_PROTOCOL_SUBFUNC_DMR), dmrpkt, pktSeq, txStreamId);
+                peer.SendMasterTraffic(new Tuple<byte, byte>(fnecore.Constants.NET_FUNC_PROTOCOL, fnecore.Constants.NET_PROTOCOL_SUBFUNC_DMR), dmrpkt, pktSeq, txStreamId);
 
                 dmrSeqNo++;
 

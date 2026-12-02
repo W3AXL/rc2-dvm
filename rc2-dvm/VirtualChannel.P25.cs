@@ -356,7 +356,7 @@ namespace rc2_dvm
                     RC2DVM.fneSystem.CreateP25MessageHdr((byte)P25DUID.LDU1, callData, ref payload, cryptoParams);
                     RC2DVM.fneSystem.CreateP25LDU1Message(netLDU1, ref payload, srcId, dstId);
 
-                    peer.SendMaster(new Tuple<byte, byte>(Constants.NET_FUNC_PROTOCOL, Constants.NET_PROTOCOL_SUBFUNC_P25), payload, pktSeq, txStreamId);
+                    peer.SendMasterTraffic(new Tuple<byte, byte>(Constants.NET_FUNC_PROTOCOL, Constants.NET_PROTOCOL_SUBFUNC_P25), payload, pktSeq, txStreamId);
                 }
 
                 // send P25 LDU2
@@ -374,7 +374,7 @@ namespace rc2_dvm
                     RC2DVM.fneSystem.CreateP25MessageHdr((byte)P25DUID.LDU2, callData, ref payload, cryptoParams);
                     RC2DVM.fneSystem.CreateP25LDU2Message(netLDU2, ref payload, cryptoParams);
 
-                    peer.SendMaster(new Tuple<byte, byte>(Constants.NET_FUNC_PROTOCOL, Constants.NET_PROTOCOL_SUBFUNC_P25), payload, pktSeq, txStreamId);
+                    peer.SendMasterTraffic(new Tuple<byte, byte>(Constants.NET_FUNC_PROTOCOL, Constants.NET_PROTOCOL_SUBFUNC_P25), payload, pktSeq, txStreamId);
                 }
 
                 p25SeqNo++;
