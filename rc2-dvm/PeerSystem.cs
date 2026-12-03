@@ -67,8 +67,10 @@ namespace rc2_dvm
             catch (FormatException)
             {
                 IPAddress[] addresses = Dns.GetHostAddresses(RC2DVM.Configuration.Network.Address);
-                if (addresses.Length > 0)
-                    endpoint = new IPEndPoint(addresses[0], RC2DVM.Configuration.Network.Port);
+                IPAddress? ipv4 = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ipv4 == null)
+                    throw new ArgumentException($"Could not resolve IPv4 address for FNE host {RC2DVM.Configuration.Network.Address}");
+                endpoint = new IPEndPoint(ipv4, RC2DVM.Configuration.Network.Port);
             }
 
             Log.Logger.Information("    Peer ID:              {peerId}", RC2DVM.Configuration.Network.PeerId);
@@ -88,8 +90,15 @@ namespace rc2_dvm
             {
                 Identity = RC2DVM.Configuration.Network.Identity,
                 Software = RC2DVM.SWVersionShort,
-                ConventionalPeer = !RC2DVM.Configuration.Network.SendChannelAffiliations,   // If we're not set up to send affiliations, we identify as a conventional peer
+                // Identify as a console peer so the FNE skips affiliation checks for us (including parrot playback, which
+                // doesn't honor the conventional-peer override that normal call routing does)
+                PeerClass = PeerConnectionClass.PEER_CONN_CLASS_CONSOLE,
+                ConventionalPeer = !RC2DVM.Configuration.Network.SendChannelAffiliations,
             };
+
+            // Configure KMF preshared key
+            if (!string.IsNullOrEmpty(RC2DVM.Configuration.Network.KmfPresharedKey))
+                peer.SetKMFPresharedKey(RC2DVM.Configuration.Network.KmfPresharedKey);
 
             peer.PeerConnected += Peer_PeerConnected;
 

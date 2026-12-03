@@ -1,21 +1,13 @@
-﻿using System;
-using System.IO;
-using System.Reflection;
-using System.CommandLine;
-using System.Reflection.Metadata.Ecma335;
+﻿using System.CommandLine;
+using System.Runtime.InteropServices;
 
 using Serilog;
-using Serilog.Core;
 using Serilog.Events;
-using Serilog.Sinks.File;
 
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
 using FneLogLevel = fnecore.LogLevel;
-using fnecore.Utility;
-using System.Security.Cryptography.X509Certificates;
-using System.Security.AccessControl;
 
 namespace rc2_dvm
 {
@@ -165,6 +157,12 @@ namespace rc2_dvm
                 eventArgs.Cancel = true;
                 startShutdown.Set();
             };
+            // Setup SIGTERM handler
+            using PosixSignalRegistration sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>
+            {
+                ctx.Cancel = true;
+                startShutdown.Set();
+            });
 
             // Setup Logging
             LoggerConfiguration logConfig = new LoggerConfiguration();
@@ -251,25 +249,60 @@ namespace rc2_dvm
             {
                 Log.Logger.Information("[RC2-DVM] Starting up RC2-DVM services");
 
-                // Load EKC
+                // Load Crypto
                 keyContainer = new KeyContainer();
                 if (!string.IsNullOrEmpty(config.Encryption.KeyFile))
                 {
-                    Log.Logger.Information("[RC2-DVM] Loading EKC {file:l}", config.Encryption.KeyFile);
-                    IDeserializer keyDeserializer = new DeserializerBuilder()
-                        .WithNamingConvention(CamelCaseNamingConvention.Instance)
-                        .IgnoreUnmatchedProperties()
-                        .Build();
-                    keyContainer = keyDeserializer.Deserialize<KeyContainer>(File.ReadAllText(config.Encryption.KeyFile));
-                }
-
-                if (keyContainer.Keys.Count > 0)
-                {
-                    Log.Logger.Information("    Loaded {keys} keys from local keyfile", keyContainer.Keys.Count);
-                    keyContainer.Keys.ForEach((key) =>
+                    string keyFilePath = config.Encryption.KeyFile;
+                    if (string.Equals(Path.GetExtension(keyFilePath), ".ekc", StringComparison.OrdinalIgnoreCase))
                     {
-                        Log.Logger.Information("        {algo:l} (0x{algoId:X2}) Key ID 0x{keyId:X4}", Enum.GetName(typeof(Algorithm), key.AlgId), key.AlgId, key.KeyId);
-                    });
+                        // Encrypted KFDEKC/KFDtool container. If this fails we can still get keys from FNE key requests
+                        Log.Logger.Information("[RC2-DVM] Loading EKC container {file:l}", keyFilePath);
+                        try
+                        {
+                            if (!File.Exists(keyFilePath))
+                                throw new FileNotFoundException("The configured EKC container was not found.");
+
+                            string? password = EkcPasswordProvider.Resolve(config.Encryption, keyFilePath);
+                            if (password == null)
+                                throw new InvalidOperationException("No EKC password available (password file, systemd credential, environment variable or prompt).");
+
+                            keyContainer.LoadEkc(keyFilePath, password);
+                            Log.Logger.Information("    Loaded {keys} EKC traffic keys; skipped {skipped} keys", keyContainer.Count, keyContainer.EkcSkippedKeys);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Ctrl+C at the password prompt
+                            Log.Logger.Information("[RC2-DVM] EKC password prompt canceled, exiting");
+                            Environment.Exit(0);
+                        }
+                        catch (Exception ex)
+                        {
+                            // Deliberately not logging the exception itself, parser/decryption errors can carry sensitive text
+                            Log.Logger.Error("[RC2-DVM] Local keys were not loaded from {file:l}: {reason:l}", keyFilePath,
+                                ex is InvalidDataException || ex is FileNotFoundException || ex is InvalidOperationException || ex is System.Security.Cryptography.CryptographicException
+                                    ? ex.Message : "check the configured path and verify the container in KFDEKC");
+                        }
+                    }
+                    else
+                    {
+                        // Legacy plaintext YAML key file
+                        Log.Logger.Warning("[RC2-DVM] Loading plaintext key file {file:l}. This is deprecated, use an encrypted .ekc container", keyFilePath);
+                        IDeserializer keyDeserializer = new DeserializerBuilder()
+                            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+                            .IgnoreUnmatchedProperties()
+                            .Build();
+                        keyContainer = keyDeserializer.Deserialize<KeyContainer>(File.ReadAllText(keyFilePath));
+
+                        if (keyContainer.Keys.Count > 0)
+                        {
+                            Log.Logger.Information("    Loaded {keys} keys from local keyfile", keyContainer.Keys.Count);
+                            keyContainer.Keys.ForEach((key) =>
+                            {
+                                Log.Logger.Information("        {algo:l} (0x{algoId:X2}) Key ID 0x{keyId:X4}", Enum.GetName(typeof(Algorithm), key.AlgId), key.AlgId, key.KeyId);
+                            });
+                        }
+                    }
                 }
 
                 // Instantiate FNE system
@@ -322,12 +355,15 @@ namespace rc2_dvm
                     Log.Logger.Information("[RC2-DVM] Stopping FNE system");
                     fneSystem.Stop();
                 }
-                    
+
+                // Zero any EKC key material
+                keyContainer.Dispose();
+
                 Environment.Exit(0);
             }
             catch (System.DllNotFoundException)
             {
-                Log.Logger.Error("vocoder.dll/vocoder.so not found!");
+                Log.Logger.Error("libvocoder.dll/libvocoder.so not found!");
                 Environment.Exit((int)ERRNO.EBADCONFIG);
             }
             catch (Exception ex)

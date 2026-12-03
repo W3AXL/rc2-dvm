@@ -89,6 +89,14 @@ namespace rc2_dvm
         /// Upper limit for tone detection in Hz
         /// </summary>
         public int TxToneUpperLimit = 3000;
+        /// <summary>
+        /// Size of the RX audio jitter buffer in ms
+        /// </summary>
+        public int RxJitterBufferMs = 60;
+        /// <summary>
+        /// Amount of silence before the ATG tone, to handle the console's unmute delay
+        /// </summary>
+        public int AtgToneSilenceMs = 0;
     }
 
     /// <summary>
@@ -206,6 +214,14 @@ namespace rc2_dvm
         /// Override of global scan config for this virtual channel only
         /// </summary>
         public ScanConfigObject? Scan;
+        /// <summary>
+        /// Whether to print periodic audio latency reports
+        /// </summary>
+        public bool AudioLatencyReports = false;
+        /// <summary>
+        /// Whether to print periodic rount trip time reports
+        /// </summary>
+        public bool RttReports = false;
     }
 
     /// <summary>
@@ -238,6 +254,14 @@ namespace rc2_dvm
         /// </summary>
         public string PresharedKey;
         /// <summary>
+        /// Preshared key for KMF data exchanges
+        /// </summary>
+        public string KmfPresharedKey;
+        /// <summary>
+        /// Source ID to use for KMF key requests, defaults to the channel requesting the key otherwise
+        /// </summary>
+        public uint? KeyRequestSrcId;
+        /// <summary>
         /// Time between FNE pings
         /// </summary>
         public int PingTime = 5;
@@ -258,7 +282,7 @@ namespace rc2_dvm
         /// </summary>
         public bool Debug = false;
         /// <summary>
-        /// List of allowed subnets/networks for incoming WebRTC connections
+        /// List of allowed subnets/networks for incoming console connections
         /// </summary>
         public List<IPNetwork> AllowedNetworks = new();
     }
@@ -269,6 +293,18 @@ namespace rc2_dvm
         /// Full path to the plaintext encryption file
         /// </summary>
         public string KeyFile = "";
+        /// <summary>
+        /// Path to a file containing the EKC container password (first source tried). Keep it readable only by the account running rc2-dvm
+        /// </summary>
+        public string KeyFilePasswordFile = "";
+        /// <summary>
+        /// Name of an environment variable holding the EKC container password (set it empty to disable this source)
+        /// </summary>
+        public string KeyFilePasswordEnv = "RC2DVM_EKC_PASSWORD";
+        /// <summary>
+        /// Whether to prompt for the EKC container password on the terminal when no other source provides it and a terminal is attached
+        /// </summary>
+        public bool KeyFilePrompt = true;
     }
 
     public class ScanConfigObject

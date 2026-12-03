@@ -46,6 +46,11 @@ network:
     # Encryption pre-shared key
     presharedKey: "000102030405060708090A0B0C0D0E0F000102030405060708090A0B0C0D0E0F"
 
+    # KMF preshared key (optional)
+    #kmfPresharedKey: ""
+    # RID to use when requesting keys from the FNE (defaults to the source ID of the virtual channel that requested the key)
+    #keyRequestSrcId: 0
+
     # Whether affiliations are sent for talkgroups from the virtual channels
     sendChannelAffiliations: false
 
@@ -59,6 +64,21 @@ network:
     allowedNetworks:
       - 192.168.0.0/24
       - 10.10.0.0/16
+
+#
+# Local Encryption Config
+#
+encryption:
+    # Encrypted KFDEKC / KFDtool container ("*.ekc")
+    #keyFile: "keys.ekc"
+    # The container password is NEVER stored in this file. It is looked up in this order:
+    #   1. keyFilePasswordFile: a file containing only the password (chmod 600, owned by the account running rc2-dvm)
+    #   2. a systemd credential named "ekc-password" (LoadCredential= / LoadCredentialEncrypted= in the service unit)
+    #   3. the environment variable named by keyFilePasswordEnv
+    #   4. a masked prompt on the terminal, if keyFilePrompt is true and a terminal is attached
+    #keyFilePasswordFile: "/etc/rc2-dvm/ekc-password"
+    #keyFilePasswordEnv: "RC2DVM_EKC_PASSWORD"
+    #keyFilePrompt: true
 
 #
 # Global Audio Config
@@ -125,7 +145,7 @@ talkgroups:
     timeslot: 1
     # Crypto algorithm ID (0x80 = Clear, 0x81 = DES, 0x84 = AES, 0xAA = ARC4/ADP)
     algId: 0xAA
-    # Crypto Key ID (loaded from keyfile or FNE)
+    # Crypto Key ID (loaded from key container or FNE key request)
     keyId: 0x01
     # Whether this talkgroup is full-time strapped or selectable encryption
     strapped: true

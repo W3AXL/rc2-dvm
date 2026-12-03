@@ -8,6 +8,7 @@ using Serilog;
 using fnecore.P25;
 using rc2_core;
 using rc2_dvm;
+using RadioConsole.Protocol;
 
 namespace rc2_dvm
 {
@@ -16,10 +17,10 @@ namespace rc2_dvm
         // Fixed softkeys for a DVM channel
         internal static List<SoftkeyName> DVMSoftkeys = new List<SoftkeyName>
         {
-            SoftkeyName.HOME,
-            SoftkeyName.SCAN,
-            SoftkeyName.SEC,
-            SoftkeyName.DEL
+            SoftkeyName.SoftkeyHome,
+            SoftkeyName.SoftkeyScan,
+            SoftkeyName.SoftkeySec,
+            SoftkeyName.SoftkeyDel
         };
 
         // Talkgroup list
@@ -37,12 +38,17 @@ namespace rc2_dvm
         /// <param name="listenPort">server listen port</param>
         /// <param name="talkgroups">available talkgroups</param>
         /// <param name="vChannel">virtual channel instance associated with this radio</param>
+        /// <param name="txAudioSampleRate">sample rate of the audio exchanged with the console (the vocoder rate)</param>
+        /// <param name="reportAudioLatency">whether rc2-core should periodically log RX audio stats</param>
+        /// <param name="reportRtt">whether rc2-core should periodically log console round-trip time stats</param>
         public DVMRadio(
             string name, bool rxOnly,
             IPAddress listenAddress, int listenPort,
             List<IPNetwork> allowedNetworks,
             List<TalkgroupConfigObject> talkgroups, VirtualChannel vChannel, 
-            Action<short[]> txAudioCallback, int txAudioSampleRate) : base(name, "", rxOnly, listenAddress, listenPort, allowedNetworks, DVMSoftkeys, null, null, txAudioCallback, txAudioSampleRate)
+            int txAudioSampleRate,
+            bool reportAudioLatency = false, bool reportRtt = false
+            ) : base(name, "", rxOnly, listenAddress, listenPort, allowedNetworks, DVMSoftkeys, null, null, txAudioSampleRate, reportAudioLatency, reportRtt)
         {
             this.talkgroups = talkgroups;
             this.vChannel = vChannel;
@@ -93,7 +99,7 @@ namespace rc2_dvm
             switch (name)
             {
                 // Secure button
-                case SoftkeyName.SEC:
+                case SoftkeyName.SoftkeySec:
                     // If current talkgroup is strapped, bonk
                     if (vChannel.CurrentTalkgroup.Strapped)
                     {
@@ -121,19 +127,20 @@ namespace rc2_dvm
                         vChannel.Secure = !vChannel.Secure;
                         Log.Logger.Information("Toggling secure mode for radio {name:l}: {state:l}", vChannel.Config.Name, (vChannel.Secure ? "ON" : "OFF"));
                     }
+                    
                     // Return channel setup success/failure
                     return vChannel.SetupChannelCrypto();
 
                 // HOME
-                case SoftkeyName.HOME:
+                case SoftkeyName.SoftkeyHome:
                     return vChannel.GoHome();
 
                 // SCAN
-                case SoftkeyName.SCAN:
+                case SoftkeyName.SoftkeyScan:
                     return vChannel.ToggleScan();
 
                 // DEL (Nuisance Delete)
-                case SoftkeyName.DEL:
+                case SoftkeyName.SoftkeyDel:
                     return vChannel.NuisanceDelete();
                 
                 // Handle unhandled buttons
